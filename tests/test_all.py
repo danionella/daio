@@ -664,6 +664,42 @@ def test_audio_video_time_mapping(tmp_path):
             assert np.array_equal(np.concatenate([audio.read_time(a, b) for a, b in zip(edges[:-1], edges[1:])], axis=1),
                                   audio.read())
 
+def test_videowriter_unsupported_audio_rate(tmp_path):
+    """ An audio sample rate the encoder does not support raises a ValueError (PyAV crashed when encoding with an
+    encoder that failed to open). Run in a subprocess, so that a crash fails this test only. """
+    import os, subprocess, sys, textwrap
+    src = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src')
+    script = textwrap.dedent(f"""
+        import sys, numpy as np
+        sys.path.insert(0, {src!r})
+        from daio.video import VideoWriter, VideoReader
+        frames = [np.full((64, 96, 3), 5 * i, np.uint8) for i in range(10)]
+        try: # aac at 25600 Hz, given to VideoWriter
+            with VideoWriter({str(tmp_path / 'a.mp4')!r}, fps=25, audio_rate=25600) as writer:
+                writer.write_frames(frames)
+                writer.write_audio(np.zeros(10240, np.float32))
+        except ValueError as e:
+            assert '25600' in str(e) and '48000' in str(e), e # (lists the supported rates)
+            print('raised 1')
+        writer = VideoWriter({str(tmp_path / 'b.mp4')!r}, fps=25) # aac at 25600 Hz, given to write_audio
+        try:
+            writer.write_audio(np.zeros(10240, np.float32), audio_rate=25600)
+        except ValueError:
+            print('raised 2')
+        writer.write_frames(frames) # (the writer still works)
+        writer.close()
+        assert VideoReader({str(tmp_path / 'b.mp4')!r}).nframes == 10
+        try: # an encoder without a list of rates that fails to open
+            with VideoWriter({str(tmp_path / 'c.mp4')!r}, fps=25, frame_shape=(64, 96)) as writer:
+                writer.write_audio(np.zeros(1000, np.float32), audio_rate=2000000,
+                                   stream_args=dict(codec_name='flac', rate=2000000, layout='mono'))
+        except ValueError:
+            print('raised 3')
+    """)
+    result = subprocess.run([sys.executable, '-c', script], capture_output=True, text=True, timeout=120)
+    assert result.returncode == 0, result.stderr[-2000:]
+    assert result.stdout.split() == ['raised', '1', 'raised', '2', 'raised', '3'], result.stdout
+
 def test_list_streams(tmp_path):
     """ list_streams describes each stream from the header and index; frame counts only where they are exact. """
     import io

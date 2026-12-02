@@ -1606,7 +1606,23 @@ class VideoWriter:
             # (no perceptual noise substitution: the decoder would synthesize random noise, which differs between a
             # sequential decode and a decode after seeking)
             stream_args = dict(codec_name='aac', rate=audio_rate, layout=self.channel_layout, options={'aac_pns': '0'})
-        self.audio_stream = self.container.add_stream(**stream_args)
+        codec_name, rate = stream_args.get('codec_name'), stream_args.get('rate', audio_rate)
+        try:
+            supported = av.Codec(codec_name, 'w').audio_rates if codec_name else None
+        except (av.FFmpegError, ValueError):
+            supported = None # (unknown codec: add_stream raises)
+        if supported and rate not in supported: # (checked before the stream is added: the writer stays usable)
+            raise ValueError(f'The {codec_name} encoder does not support a sample rate of {rate} Hz. Supported rates: '
+                             f'{", ".join(str(r) for r in sorted(supported))}. Resample the audio to one of them.')
+        audio_stream = self.container.add_stream(**stream_args)
+        try:
+            audio_stream.codec_context.open() # (now: PyAV crashes when encoding with an encoder that failed to open)
+        except av.FFmpegError as e:
+            self._closed = True # (the stream cannot be removed again: close the file)
+            self.container.close()
+            raise ValueError(f'Could not open the {codec_name} audio encoder (sample rate {rate} Hz, {channels} '
+                             f'channel(s)): {e}. The writer was closed.') from e
+        self.audio_stream = audio_stream
         self.audio_rate = audio_rate
         self.audio_channels = channels
         self.audio_pts = 0

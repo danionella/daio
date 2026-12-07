@@ -25,6 +25,7 @@ Links: [API documentation](http://danionella.github.io/daio), [GitHub repository
 - via conda or mamba: `conda install conda-forge::daio`
 - if you prefer pip: `pip install daio`
 - optional: pandas, to save and load DataFrames (`pip install "daio[pandas]"`)
+- conda: daio's `VideoWriter` (and the ffmpeg tip below) needs FFmpeg with libx264. conda-forge also has an LGPL build of FFmpeg without it; if writing fails with "unknown encoder 'libx264'", run `conda install -c conda-forge "ffmpeg=*=gpl*"`. (pip installs bundle libx264.)
 
 ## Use 
 
@@ -79,9 +80,9 @@ with VideoReader('/path/to/video.mp4') as reader:
 
 > [!TIP]
 > **Recommended format for fast, reliable reading:** H.264 in MP4, without B-frames:
-> `ffmpeg -i input.avi -c:v libx264 -crf 18 -bf 0 -g 50 -pix_fmt yuv420p output.mp4`
-> (with daio: `VideoWriter('output.mp4', fps=25, crf=18, bf=0, g=50)`).
-> MP4 files open instantly (MKV/TS files are scanned once on opening), and without B-frames each frame is located directly from the file's index. The keyframe interval (`-g`) trades random-seek speed for file size: shorter intervals seek faster and cost little for moving or noisy footage, but can multiply the size of nearly static footage (which seeks fast anyway). AVI files with B-frames and intra-refresh streams make `VideoReader` fall back to slow sequential reading.
+> `ffmpeg -i input.avi -c:v libx264 -bf 0 -pix_fmt yuv420p output.mp4`
+> (with daio: `VideoWriter('output.mp4', fps=25, bf=0)`).
+> MP4 files open instantly (MKV/TS files are scanned once on opening), and without B-frames each frame is located directly from the file's index. AVI files with B-frames and intra-refresh streams make `VideoReader` fall back to slow sequential reading.
 
 #### Audio
 
